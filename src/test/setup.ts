@@ -1,5 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { clearAccessToken } from '@/lib/api/auth-session'
+import { resetAuthState } from '@/mocks/handlers'
 import { server } from './msw/server'
 
 beforeAll(() => {
@@ -30,6 +32,8 @@ beforeAll(() => {
 
 afterEach(() => {
   server.resetHandlers()
+  resetAuthState()
+  clearAccessToken()
   window.localStorage.clear()
   document.documentElement.classList.remove('dark')
 })

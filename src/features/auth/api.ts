@@ -1,36 +1,44 @@
 import { apiRequest } from '@/lib/api/client'
-import { ApiError } from '@/lib/api/problem'
 
 export type User = {
   id: string
   name: string
-  email: string
+  login?: string
 }
 
-export type LoginCredentials = {
-  email: string
+export type LoginRequest = {
+  login: string
   password: string
 }
 
-export async function login(credentials: LoginCredentials): Promise<User> {
-  return apiRequest<User>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  })
+export type TokenResponse = {
+  accessToken: string
+  tokenType: string
+  expiresIn: number
 }
 
-export async function getCurrentUser(): Promise<User | null> {
-  try {
-    return await apiRequest<User>('/auth/me')
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      return null
-    }
+export type PersonResponse = {
+  id: number
+  code: string
+  name: string
+  creationDate: string
+}
 
-    throw error
-  }
+export async function login(credentials: LoginRequest): Promise<TokenResponse> {
+  return apiRequest<TokenResponse>(
+    '/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    },
+    { skipAuthRefresh: true },
+  )
 }
 
 export async function logout(): Promise<void> {
-  await apiRequest<void>('/auth/logout', { method: 'POST' })
+  await apiRequest<void>('/auth/logout', { method: 'POST' }, { skipAuthRefresh: true })
+}
+
+export async function getPerson(code: string): Promise<PersonResponse> {
+  return apiRequest<PersonResponse>(`/persons/${encodeURIComponent(code)}`)
 }

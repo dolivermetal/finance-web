@@ -5,7 +5,12 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { AppRoutes } from '@/app/app-routes'
 import { AppProviders } from '@/app/providers'
-import { demoUser } from '@/mocks/handlers'
+import {
+  createAuthHandlers,
+  createMockAccessToken,
+  demoUser,
+  personResponse,
+} from '@/mocks/handlers'
 import { server } from '@/test/msw/server'
 
 function renderApp(initialPath = '/login') {
@@ -18,6 +23,14 @@ function renderApp(initialPath = '/login') {
   )
 }
 
+function tokenResponse() {
+  return {
+    accessToken: createMockAccessToken(demoUser.id),
+    tokenType: 'Bearer',
+    expiresIn: 900,
+  }
+}
+
 describe('Auth flow', () => {
   it('validates required fields', async () => {
     const user = userEvent.setup()
@@ -25,7 +38,7 @@ describe('Auth flow', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Entrar' }))
 
-    expect(await screen.findByText('Informe um e-mail válido.')).toBeInTheDocument()
+    expect(await screen.findByText('Informe seu login.')).toBeInTheDocument()
     expect(screen.getByText('Informe sua senha.')).toBeInTheDocument()
   })
 
@@ -33,11 +46,11 @@ describe('Auth flow', () => {
     const user = userEvent.setup()
     renderApp()
 
-    await user.type(await screen.findByLabelText('E-mail'), 'ana@example.com')
+    await user.type(await screen.findByLabelText('E-mail ou login'), 'ana@example.com')
     await user.type(screen.getByLabelText('Senha'), 'wrong-password')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
-    expect(await screen.findByText('E-mail ou senha inválidos.')).toBeInTheDocument()
+    expect(await screen.findByText('Login ou senha inválidos.')).toBeInTheDocument()
   })
 
   it('sends credentials in the JSON body and redirects after login', async () => {
@@ -51,26 +64,27 @@ describe('Auth flow', () => {
           body: await request.json(),
         }
 
-        return HttpResponse.json(demoUser)
+        return HttpResponse.json(tokenResponse())
       }),
+      http.get('*/api/v1/persons/:code', () => HttpResponse.json(personResponse(demoUser))),
     )
 
     renderApp()
 
-    await user.type(await screen.findByLabelText('E-mail'), demoUser.email)
+    await user.type(await screen.findByLabelText('E-mail ou login'), demoUser.login ?? '')
     await user.type(screen.getByLabelText('Senha'), 'secret')
     await user.click(screen.getByRole('button', { name: 'Entrar' }))
 
     expect(await screen.findByRole('heading', { name: 'Visão geral' })).toBeInTheDocument()
     expect(capturedRequest?.body).toEqual({
-      email: demoUser.email,
+      login: demoUser.login,
       password: 'secret',
     })
     expect(capturedRequest?.url).not.toContain('password')
   })
 
   it('restores an existing session on a protected route', async () => {
-    server.use(http.get('*/api/v1/auth/me', () => HttpResponse.json(demoUser)))
+    server.use(...createAuthHandlers({ currentUser: demoUser }))
 
     renderApp('/')
 
@@ -80,7 +94,7 @@ describe('Auth flow', () => {
 
   it('logs out and returns to the login page', async () => {
     const user = userEvent.setup()
-    server.use(http.get('*/api/v1/auth/me', () => HttpResponse.json(demoUser)))
+    server.use(...createAuthHandlers({ currentUser: demoUser }))
 
     renderApp('/')
 

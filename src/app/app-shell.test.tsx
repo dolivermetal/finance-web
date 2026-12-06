@@ -1,16 +1,15 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HttpResponse, http } from 'msw'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { SIDEBAR_STORAGE_KEY } from '@/app/app-layout'
 import { AppRoutes } from '@/app/app-routes'
 import { AppProviders } from '@/app/providers'
-import { demoUser } from '@/mocks/handlers'
+import { createAuthHandlers, demoUser } from '@/mocks/handlers'
 import { server } from '@/test/msw/server'
 
 function renderApp(initialPath = '/') {
-  server.use(http.get('*/api/v1/auth/me', () => HttpResponse.json(demoUser)))
+  server.use(...createAuthHandlers({ currentUser: demoUser }))
 
   return render(
     <AppProviders>

@@ -16,7 +16,11 @@ import { usePageTitle } from '@/lib/use-page-title'
 import { useAuth } from './auth-context'
 
 const loginSchema = z.object({
-  email: z.email('Informe um e-mail válido.'),
+  login: z
+    .string()
+    .trim()
+    .min(1, 'Informe seu login.')
+    .max(150, 'O login deve ter no máximo 150 caracteres.'),
   password: z.string().min(1, 'Informe sua senha.'),
 })
 
@@ -31,7 +35,7 @@ type LocationState = {
 function getLoginErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) {
-      return 'E-mail ou senha inválidos.'
+      return 'Login ou senha inválidos.'
     }
 
     if (error.status === 429) {
@@ -39,7 +43,11 @@ function getLoginErrorMessage(error: unknown): string {
     }
 
     if (error.status === 400) {
-      return 'Dados inválidos. Revise o e-mail e a senha.'
+      return 'Dados inválidos. Revise o login e a senha.'
+    }
+
+    if (error.status === 403) {
+      return 'Não foi possível validar a sessão. Recarregue a página e tente novamente.'
     }
   }
 
@@ -60,7 +68,7 @@ export function LoginPage() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      email: '',
+      login: '',
       password: '',
     },
   })
@@ -111,21 +119,21 @@ export function LoginPage() {
               ) : null}
 
               <div className="space-y-2">
-                <Label htmlFor="email">E-mail</Label>
+                <Label htmlFor="login">E-mail ou login</Label>
                 <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
+                  id="login"
+                  type="text"
+                  autoComplete="username"
                   autoCapitalize="none"
                   autoFocus
                   spellCheck={false}
-                  aria-invalid={errors.email ? true : undefined}
-                  aria-describedby={errors.email ? 'email-error' : undefined}
-                  {...register('email')}
+                  aria-invalid={errors.login ? true : undefined}
+                  aria-describedby={errors.login ? 'login-error' : undefined}
+                  {...register('login')}
                 />
-                {errors.email ? (
-                  <p id="email-error" className="text-sm text-destructive">
-                    {errors.email.message}
+                {errors.login ? (
+                  <p id="login-error" className="text-sm text-destructive">
+                    {errors.login.message}
                   </p>
                 ) : null}
               </div>
