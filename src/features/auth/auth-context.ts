@@ -1,12 +1,12 @@
 import { createContext, useContext } from 'react'
-import type { LoginCredentials, User } from './api'
+import type { LoginRequest, User } from './api'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 
 export type AuthContextValue = {
   user: User | null
   status: AuthStatus
-  login: (credentials: LoginCredentials) => Promise<User>
+  login: (credentials: LoginRequest) => Promise<User>
   logout: () => Promise<void>
 }
 

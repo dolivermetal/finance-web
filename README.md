@@ -6,7 +6,7 @@ Aplicação web de gestão financeira pessoal. Frontend em React que consome uma
 
 Fase 0 concluída: base do projeto, design system, testes e CI.
 
-Fase 1 concluída: cliente HTTP, autenticação por sessão, login, guarda de rotas e layout base.
+Fase 1 concluída: cliente HTTP, autenticação JWT com refresh em cookie HttpOnly, login, guarda de rotas e layout base.
 
 Fase 2 concluída: navegação lateral, menu mobile, tema claro/escuro, marca e páginas "Em breve".
 
@@ -60,7 +60,17 @@ npm run dev
 
 Aplicação em `http://localhost:5173`.
 
-Em desenvolvimento, requisições para `/api` são encaminhadas para `http://localhost:8080` pelo proxy do Vite.
+Em desenvolvimento, requisições para `/api` são encaminhadas para `http://localhost:8080` pelo proxy do Vite. O proxy remove o prefixo `/api/v1`, porque o backend expõe `/auth`, `/persons` e `/accounts` na raiz. Também reescreve o `Path` do cookie de refresh de `/auth` para `/api/v1/auth`.
+
+A API exige `FINANCE_JWT_SECRET` com pelo menos 32 bytes. Para autenticar em HTTP local, suba o backend com:
+
+```text
+FINANCE_JWT_SECRET=<segredo com 32+ bytes>
+FINANCE_REFRESH_COOKIE=finance_refresh
+FINANCE_REFRESH_COOKIE_SECURE=false
+```
+
+Não use o prefixo `__Secure-` quando `Secure=false`.
 
 ## Desenvolvimento sem backend
 
@@ -118,50 +128,52 @@ src/
 
 ## Contrato da API
 
-O frontend consome a API REST em `/api/v1`.
+O frontend consome a API REST em `/api/v1`. O backend real expõe as rotas na raiz; o proxy de desenvolvimento e o reverse proxy de produção devem remover o prefixo e reescrever o `Path` do cookie de refresh.
 
 Premissas:
 
-- Autenticação por sessão em cookie `HttpOnly` com CSRF.
+- Autenticação JWT no header `Authorization: Bearer`.
+- Refresh token opaco em cookie `HttpOnly`.
 - Valores monetários em centavos.
 - Datas em ISO 8601.
-- Erros no formato RFC 9457 Problem Details.
 - Tipos TypeScript serão gerados a partir do OpenAPI quando o contrato existir.
 
-### Autenticação assumida
+### Autenticação
 
-| Método | Caminho        | Corpo                 | Resposta                               |
-| ------ | -------------- | --------------------- | -------------------------------------- |
-| POST   | `/auth/login`  | `{ email, password }` | `200` + usuário; cria cookie de sessão |
-| GET    | `/auth/me`     | —                     | `200` + usuário ou `401`               |
-| POST   | `/auth/logout` | —                     | `204`                                  |
+| Método | Caminho         | Entrada                     | Sucesso                                |
+| ------ | --------------- | --------------------------- | -------------------------------------- |
+| POST   | `/auth/login`   | `{ login, password }`       | `200` + `TokenResponse` + `Set-Cookie` |
+| POST   | `/auth/refresh` | Cookie + `X-Requested-With` | `200` + `TokenResponse` + `Set-Cookie` |
+| POST   | `/auth/logout`  | Cookie + `X-Requested-With` | `204` + cookie limpo                   |
 
-Formato do usuário:
+`TokenResponse`:
 
 ```json
 {
-  "id": "uuid",
-  "name": "Ana Silva",
-  "email": "ana@example.com"
+  "accessToken": "...",
+  "tokenType": "Bearer",
+  "expiresIn": 900
 }
 ```
 
-CSRF:
+O access token JWT dura 15 minutos e fica apenas em memória. O refresh token é `HttpOnly`, `SameSite=Strict`, com `Path=/auth` no backend e rotação a cada refresh. O navegador precisa enxergar esse caminho como `/api/v1/auth`.
 
-- Backend define cookie `XSRF-TOKEN`.
-- Frontend envia header `X-XSRF-TOKEN` em métodos mutáveis.
-- Cookie de sessão nunca é acessado pelo JavaScript.
-- Backend deve definir `XSRF-TOKEN` antes do primeiro `POST`. O `GET /auth/me` do carregamento inicial deve definir o cookie; alternativa é um endpoint `GET /auth/csrf`.
-- Cookie de sessão: `HttpOnly; Secure; SameSite=Lax; Path=/`.
+Não existe `GET /auth/me`. Após login ou refresh, o frontend lê o `sub` do JWT e busca `GET /persons/{code}`. `PersonResponse` expõe `id`, `code`, `name` e `creationDate`; não expõe login nem e-mail. O campo de login do backend é `login`, não necessariamente um e-mail.
+
+Erros de autenticação podem vir como `{"error":"unauthorized"}` ou corpo vazio, não como RFC 9457. O login mapeia as mensagens por status HTTP.
 
 ### Segurança de credenciais
 
 - Login sempre por HTTPS em produção.
 - Credenciais apenas no corpo JSON de `POST /auth/login`.
 - Nunca enviar senha na URL, em logs ou em armazenamento local.
-- Backend valida usuário e senha e cria a sessão.
-- Frontend não guarda senha, token de acesso ou refresh token.
-- Em desenvolvimento, HTTP é aceitável apenas em `localhost`.
+- Frontend guarda o access token apenas em memória.
+- Refresh token nunca é lido pelo JavaScript; fica no cookie `HttpOnly`.
+- Métodos mutáveis enviam `X-Requested-With: XMLHttpRequest`. Refresh e logout exigem esse header.
+- Em desenvolvimento, HTTP é aceitável apenas em `localhost` e com `FINANCE_REFRESH_COOKIE_SECURE=false`.
+- `SameSite=Strict` exige frontend e API no mesmo site em produção.
+
+Riscos e débitos conhecidos do backend ficam em [`docs/BACKEND_RISKS.md`](docs/BACKEND_RISKS.md).
 
 ## Legado
 

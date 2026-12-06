@@ -1,83 +1,81 @@
-import { ApiError, type ProblemDetails } from './problem'
+import { expireSession, getAccessToken, refreshAccessToken } from './auth-session'
+import { performRequest } from './http'
+import { ApiError } from './problem'
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '/api/v1').replace(/\/+$/, '')
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
-const CSRF_COOKIE = 'XSRF-TOKEN'
-const CSRF_HEADER = 'X-XSRF-TOKEN'
+const AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'])
 
-function buildUrl(path: string): string {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`
-
-  return new URL(`${API_BASE_URL}${normalizedPath}`, window.location.origin).toString()
+export type ApiRequestOptions = {
+  skipAuthRefresh?: boolean
 }
 
-function getCookie(name: string): string | null {
-  const prefix = `${name}=`
-  const cookie = document.cookie.split('; ').find((item) => item.startsWith(prefix))
-
-  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null
+function isAuthPath(path: string): boolean {
+  return AUTH_PATHS.has(path.split('?')[0] ?? path)
 }
 
-async function readResponseBody(response: Response): Promise<unknown> {
-  if (response.status === 204 || response.status === 205) {
-    return undefined
-  }
-
-  const contentType = response.headers.get('content-type') ?? ''
-
-  if (
-    contentType.includes('application/json') ||
-    contentType.includes('application/problem+json')
-  ) {
-    try {
-      return await response.json()
-    } catch {
-      return undefined
-    }
-  }
-
-  const text = await response.text()
-
-  return text.length > 0 ? text : undefined
-}
-
-function toProblemDetails(body: unknown): ProblemDetails | undefined {
-  if (typeof body !== 'object' || body === null) {
-    return undefined
-  }
-
-  return body as ProblemDetails
-}
-
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+function buildHeaders(init: RequestInit, path: string, token: string | null): Headers {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers)
 
-  headers.set('Accept', 'application/json')
-
-  if (init.body !== undefined && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
+  if (token && !isAuthPath(path)) {
+    headers.set('Authorization', `Bearer ${token}`)
   }
 
   if (!SAFE_METHODS.has(method)) {
-    const csrfToken = getCookie(CSRF_COOKIE)
+    headers.set('X-Requested-With', 'XMLHttpRequest')
+  }
 
-    if (csrfToken) {
-      headers.set(CSRF_HEADER, csrfToken)
+  return headers
+}
+
+export async function apiRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const tokenBeforeRequest = getAccessToken()
+
+  try {
+    return await performRequest<T>(path, {
+      ...init,
+      headers: buildHeaders(init, path, tokenBeforeRequest),
+    })
+  } catch (error) {
+    if (
+      !(error instanceof ApiError) ||
+      error.status !== 401 ||
+      options.skipAuthRefresh ||
+      isAuthPath(path)
+    ) {
+      throw error
     }
+
+    const currentToken = getAccessToken()
+
+    if (currentToken && currentToken !== tokenBeforeRequest) {
+      return performRequest<T>(path, {
+        ...init,
+        headers: buildHeaders(init, path, currentToken),
+      })
+    }
+
+    let refreshedToken: string | null
+
+    try {
+      refreshedToken = await refreshAccessToken()
+    } catch {
+      expireSession()
+      throw error
+    }
+
+    if (!refreshedToken) {
+      expireSession()
+      throw error
+    }
+
+    return performRequest<T>(path, {
+      ...init,
+      headers: buildHeaders(init, path, refreshedToken),
+    })
   }
-
-  const response = await fetch(buildUrl(path), {
-    ...init,
-    method,
-    headers,
-    credentials: 'include',
-  })
-  const body = await readResponseBody(response)
-
-  if (!response.ok) {
-    throw new ApiError(response.status, toProblemDetails(body))
-  }
-
-  return body as T
 }

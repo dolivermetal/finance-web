@@ -55,7 +55,9 @@ export function UserMenu() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel>
           <span className="block truncate font-medium text-foreground">{user.name}</span>
-          <span className="block truncate text-xs font-normal">{user.email}</span>
+          {user.login ? (
+            <span className="block truncate text-xs font-normal">{user.login}</span>
+          ) : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => void handleLogout()}>
